@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="A fun chew counter for kids to track chewing for better digestion using face detection technology." />
+  <meta name="theme-color" content="#22d3ee" />
+  <title>Chew Champion - Count Your Chews!</title>
+
+  <!-- TensorFlow.js + FaceMesh -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.10.0/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.5/dist/face-landmarks-detection.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;600;700;800&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --cyan:    #22d3ee;
+      --cyan-d:  #0891b2;
+      --cyan-l:  #cffafe;
+      --yellow:  #fbbf24;
+      --orange:  #f97316;
+      --pink:    #f472b6;
+      --green:   #4ade80;
+      --purple:  #a78bfa;
+      --bg:      #f0feff;
+      --card:    #ffffff;
+      --text:    #0e4f5c;
+      --muted:   #64748b;
+      --radius:  20px;
+      --shadow:  0 8px 32px rgba(8,145,178,0.15);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Nunito', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── HEADER ── */
+    header {
+      background: linear-gradient(135deg, var(--cyan) 0%, #67e8f9 60%, #a5f3fc 100%);
+      padding: 20px 24px 28px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    header::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.12'%3E%3Ccircle cx='30' cy='30' r='8'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+      pointer-events: none;
+    }
+    .logo {
+      font-family: 'Fredoka One', cursive;
+      font-size: clamp(2rem, 7vw, 3.5rem);
+      color: #fff;
+      text-shadow: 0 4px 12px rgba(8,145,178,0.4);
+      line-height: 1.1;
+      position: relative;
+    }
+    .logo span { color: var(--yellow); }
+    .tagline {
+      font-size: clamp(0.9rem, 3vw, 1.15rem);
+      color: rgba(255,255,255,0.9);
+      font-weight: 700;
+      margin-top: 6px;
+      position: relative;
+    }
+    .badge-row {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+      position: relative;
+    }
+    .badge {
+      background: rgba(255,255,255,0.3);
+      border: 2px solid rgba(255,255,255,0.6);
+      border-radius: 50px;
+      padding: 5px 14px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: #fff;
+      backdrop-filter: blur(4px);
+    }
+
+    /* ── MAIN LAYOUT ── */
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 16px 60px;
+      display: grid;
+      gap: 24px;
+    }
+
+    /* ── CAMERA CARD ── */
+    .camera-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      border: 3px solid var(--cyan-l);
+    }
+    .camera-header {
+      background: linear-gradient(90deg, var(--cyan-d), var(--cyan));
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .camera-header h2 {
+      font-family: 'Fredoka One', cursive;
+      color: #fff;
+      font-size: 1.3rem;
+    }
+    .status-dot {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239,68,68,0.3);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .status-dot.active {
+      background: var(--green);
+      box-shadow: 0 0 0 3px rgba(74,222,128,0.3);
+      animation: pulse-dot 1.5s infinite;
+    }
+    @keyframes pulse-dot {
+      0%,100% { box-shadow: 0 0 0 3px rgba(74,222,128,0.3); }
+      50% { box-shadow: 0 0 0 7px rgba(74,222,128,0.1); }
+    }
+
+    .video-wrapper {
+      position: relative;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 260px;
+    }
+    #video {
+      width: 100%;
+      max-height: 380px;
+      object-fit: cover;
+      display: block;
+      transform: scaleX(-1);
+    }
+    #canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      transform: scaleX(-1);
+    }
+
+    .video-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: #94a3b8;
+    }
+    .video-placeholder .cam-icon { font-size: 4rem; }
+    .video-placeholder p { font-size: 0.9rem; font-weight: 600; }
+
+    /* Overlay chew count on video */
+    .chew-overlay {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: rgba(8,145,178,0.85);
+      border: 3px solid #fff;
+      border-radius: 16px;
+      padding: 8px 18px;
+      text-align: center;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    .chew-overlay .num {
+      font-family: 'Fredoka One', cursive;
+      font-size: 2.4rem;
+      color: #fff;
+      line-height: 1;
+    }
+    .chew-overlay .lbl {
+      font-size: 0.65rem;
+      font-weight: 800;
+      color: rgba(255,255,255,0.85);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    /* Mouth indicator */
+    .mouth-bar-wrap {
+      padding: 12px 20px;
+      background: #f8fafc;
+      border-top: 2px solid var(--cyan-l);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .mouth-bar-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .mouth-bar-track {
+      flex: 1;
+      height: 14px;
+      background: #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .mouth-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+      border-radius: 10px;
+      transition: width 0.1s;
+    }
+    .mouth-emoji { font-size: 1.4rem; }
+
+    /* ── STATS ROW ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .stat-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px 16px;
+      text-align: center;
+      border: 3px solid transparent;
+      transition: transform 0.2s, border-color 0.3s;
+    }
+    .stat-card:hover { transform: translateY(-3px); }
+    .stat-card.cyan  { border-color: var(--cyan-l); }
+    .stat-card.yellow { border-color: #fef9c3; }
+    .stat-card.pink  { border-color: #fce7f3; }
+    .stat-icon { font-size: 1.8rem; margin-bottom: 6px; }
+    .stat-num {
+      font-family: 'Fredoka One', cursive;
+      font-size: 2.2rem;
+      line-height: 1;
+    }
+    .stat-card.cyan  .stat-num { color: var(--cyan-d); }
+    .stat-card.yellow .stat-num { color: #d97706; }
+    .stat-card.pink  .stat-num { color: #db2777; }
+    .stat-label {
+      font-size: 0.75rem;
+      font-weight: 800;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-top: 4px;
+    }
+
+    /* ── CONTROLS ── */
+    .controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      flex: 1;
+      min-width: 140px;
+      padding: 16px 20px;
+      border: none;
+      border-radius: 14px;
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      letter-spacing: 0.02em;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-start {
+      background: linear-gradient(135deg, var(--green) 0%, #22c55e 100%);
+      color: #fff;
+      box-shadow: 0 6px 20px rgba(74,222,128,0.4);
+    }
+    .btn-start:hover:not(:disabled) { box-shadow: 0 8px 28px rgba(74,222,128,0.5); transform: translateY(-2px); }
+    .btn-stop {
+      background: linear-gradient(135deg, #f87171 0%, #ef4444 100%);
+      color: #fff;
+      box-shadow: 0 6px 20px rgba(239,68,68,0.3);
+    }
+    .btn-stop:hover:not(:disabled) { transform: translateY(-2px); }
+    .btn-reset {
+      background: linear-gradient(135deg, var(--yellow) 0%, var(--orange) 100%);
+      color: #fff;
+      box-shadow: 0 6px 20px rgba(251,191,36,0.35);
+    }
+    .btn-reset:hover:not(:disabled) { transform: translateY(-2px); }
+
+    /* ── TARGET CARD ── */
+    .target-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px 24px;
+      border: 3px solid #fef9c3;
+    }
+    .target-card h3 {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.2rem;
+      color: #92400e;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .chew-targets {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .target-btn {
+      padding: 10px 20px;
+      border-radius: 50px;
+      border: 2.5px solid #fde68a;
+      background: #fffbeb;
+      font-family: 'Fredoka One', cursive;
+      font-size: 1rem;
+      color: #92400e;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .target-btn:hover, .target-btn.active {
+      background: var(--yellow);
+      border-color: var(--orange);
+      color: #fff;
+      transform: scale(1.05);
+      box-shadow: 0 4px 14px rgba(251,191,36,0.4);
+    }
+    .progress-wrap {
+      margin-top: 16px;
+    }
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .progress-track {
+      height: 20px;
+      background: #fef3c7;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid #fde68a;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--yellow), var(--orange));
+      border-radius: 8px;
+      transition: width 0.4s cubic-bezier(0.34,1.56,0.64,1);
+      position: relative;
+      overflow: hidden;
+    }
+    .progress-fill::after {
+      content: '';
+      position: absolute;
+      top: 0; left: -100%;
+      width: 60%;
+      height: 100%;
+      background: rgba(255,255,255,0.35);
+      animation: shimmer 2s infinite;
+    }
+    @keyframes shimmer {
+      to { left: 200%; }
+    }
+
+    /* ── ACHIEVEMENT ── */
+    .achievement-banner {
+      display: none;
+      background: linear-gradient(135deg, var(--purple), var(--pink));
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      text-align: center;
+      box-shadow: 0 8px 32px rgba(167,139,250,0.4);
+      animation: pop-in 0.5s cubic-bezier(0.34,1.56,0.64,1);
+    }
+    .achievement-banner.show { display: block; }
+    @keyframes pop-in {
+      from { transform: scale(0.7); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .achievement-banner .ach-icon { font-size: 3.5rem; }
+    .achievement-banner h2 {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.8rem;
+      color: #fff;
+      margin-top: 8px;
+    }
+    .achievement-banner p {
+      color: rgba(255,255,255,0.9);
+      font-weight: 700;
+      font-size: 1rem;
+      margin-top: 4px;
+    }
+
+    /* ── FUN FACTS ── */
+    .facts-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px 24px;
+      border: 3px solid #ede9fe;
+    }
+    .facts-card h3 {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.2rem;
+      color: #5b21b6;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .fact-item {
+      display: flex;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px dashed #e9d5ff;
+      align-items: flex-start;
+    }
+    .fact-item:last-child { border-bottom: none; }
+    .fact-num {
+      background: var(--purple);
+      color: #fff;
+      border-radius: 8px;
+      width: 28px; height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Fredoka One', cursive;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+    }
+    .fact-text {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    /* ── HOW TO ── */
+    .howto-card {
+      background: linear-gradient(135deg, #f0fdf4, #dcfce7);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      border: 3px solid #bbf7d0;
+    }
+    .howto-card h3 {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.2rem;
+      color: #166534;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .steps {
+      display: grid;
+      gap: 10px;
+    }
+    .step {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .step-circle {
+      background: var(--green);
+      color: #fff;
+      border-radius: 50%;
+      width: 36px; height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Fredoka One', cursive;
+      font-size: 1rem;
+      flex-shrink: 0;
+      box-shadow: 0 4px 10px rgba(74,222,128,0.4);
+    }
+    .step-text { font-size: 0.9rem; font-weight: 700; color: #166534; }
+
+    /* ── FOOTER ── */
+    footer {
+      background: var(--cyan-d);
+      color: rgba(255,255,255,0.8);
+      text-align: center;
+      padding: 20px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    footer span { color: var(--yellow); }
+
+    /* ── TOAST ── */
+    #toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #1e293b;
+      color: #fff;
+      border-radius: 50px;
+      padding: 12px 28px;
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.1rem;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+      transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+      z-index: 999;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ── LOADING ── */
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(240,254,255,0.95);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      z-index: 100;
+    }
+    #loading-overlay.hidden { display: none; }
+    .spinner {
+      width: 60px; height: 60px;
+      border: 6px solid var(--cyan-l);
+      border-top-color: var(--cyan);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading-overlay p {
+      font-family: 'Fredoka One', cursive;
+      font-size: 1.3rem;
+      color: var(--cyan-d);
+    }
+
+    @media (max-width: 500px) {
+      .stats-row { grid-template-columns: 1fr 1fr; }
+      .stats-row .stat-card:last-child { grid-column: span 2; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading-overlay" class="hidden">
+  <div class="spinner"></div>
+  <p>Loading face magic... ✨</p>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🏆 Chew <span>Champion</span>!</div>
+  <div class="tagline">Count every chew for a healthy tummy 🥗</div>
+  <div class="badge-row">
+    <div class="badge">🎯 Face Detection</div>
+    <div class="badge">🦷 Chew Counter</div>
+    <div class="badge">⭐ Kids Friendly</div>
+  </div>
+</header>
+
+<!-- MAIN -->
+<main>
+
+  <!-- Camera card -->
+  <div class="camera-card">
+    <div class="camera-header">
+      <h2>📷 Camera View</h2>
+      <div class="status-dot" id="statusDot"></div>
+    </div>
+    <div class="video-wrapper" id="videoWrapper">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="canvas"></canvas>
+      <div class="video-placeholder" id="placeholder">
+        <div class="cam-icon">📷</div>
+        <p>Click "Start Chewing!" to turn on your camera</p>
+      </div>
+      <div class="chew-overlay" id="chewOverlay" style="display:none">
+        <div class="num" id="overlayCount">0</div>
+        <div class="lbl">chews</div>
+      </div>
+    </div>
+    <div class="mouth-bar-wrap">
+      <span class="mouth-bar-label">Mouth open</span>
+      <div class="mouth-bar-track">
+        <div class="mouth-bar-fill" id="mouthBar"></div>
+      </div>
+      <span class="mouth-emoji" id="mouthEmoji">😐</span>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card cyan">
+      <div class="stat-icon">🦷</div>
+      <div class="stat-num" id="totalChews">0</div>
+      <div class="stat-label">Total Chews</div>
+    </div>
+    <div class="stat-card yellow">
+      <div class="stat-icon">⚡</div>
+      <div class="stat-num" id="chewRate">0</div>
+      <div class="stat-label">Per Minute</div>
+    </div>
+    <div class="stat-card pink">
+      <div class="stat-icon">🏅</div>
+      <div class="stat-num" id="bestSession">0</div>
+      <div class="stat-label">Best Session</div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn btn-start" id="btnStart">▶ Start Chewing!</button>
+    <button class="btn btn-stop"  id="btnStop"  disabled>⏹ Stop</button>
+    <button class="btn btn-reset" id="btnReset" disabled>🔄 Reset</button>
+  </div>
+
+  <!-- Target -->
+  <div class="target-card">
+    <h3>🎯 Set Your Chew Goal!</h3>
+    <div class="chew-targets">
+      <button class="target-btn active" data-target="20">20 Chews</button>
+      <button class="target-btn" data-target="30">30 Chews</button>
+      <button class="target-btn" data-target="40">40 Chews</button>
+      <button class="target-btn" data-target="50">50 Chews</button>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-info">
+        <span id="progressLabel">0 / 20 chews</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievement banner -->
+  <div class="achievement-banner" id="achievementBanner">
+    <div class="ach-icon">🏆</div>
+    <h2>Goal Reached!</h2>
+    <p id="achText">You chewed 20 times! Awesome digestion!</p>
+  </div>
+
+  <!-- How To -->
+  <div class="howto-card">
+    <h3>🚀 How To Play</h3>
+    <div class="steps">
+      <div class="step"><div class="step-circle">1</div><div class="step-text">Choose your chew goal above (20, 30, 40, or 50 chews)</div></div>
+      <div class="step"><div class="step-circle">2</div><div class="step-text">Click "Start Chewing!" and allow camera access</div></div>
+      <div class="step"><div class="step-circle">3</div><div class="step-text">Take a bite of your food and chew in front of the camera</div></div>
+      <div class="step"><div class="step-circle">4</div><div class="step-text">Watch the chew counter go up — reach your goal to win! 🏆</div></div>
+    </div>
+  </div>
+
+  <!-- Fun facts -->
+  <div class="facts-card">
+    <h3>🧠 Fun Chewing Facts!</h3>
+    <div class="fact-item"><div class="fact-num">1</div><div class="fact-text">Chewing food well helps your stomach work better — it's like giving your tummy a head start! 🏃</div></div>
+    <div class="fact-item"><div class="fact-num">2</div><div class="fact-text">Dentists suggest chewing each bite around 20–30 times for best digestion and taste! 😋</div></div>
+    <div class="fact-item"><div class="fact-num">3</div><div class="fact-text">Chewing slowly means you feel full faster and enjoy your food more. Win-win! 🎉</div></div>
+    <div class="fact-item"><div class="fact-num">4</div><div class="fact-text">Your saliva has special chemicals that start breaking down food before it even reaches your stomach! 🔬</div></div>
+    <div class="fact-item"><div class="fact-num">5</div><div class="fact-text">People who chew more tend to eat less and maintain a healthier weight. You're already winning! 💪</div></div>
+  </div>
+
+</main>
+
+<footer>
+  Made with <span>♥</span> for healthy little chompers &nbsp;|&nbsp; Chew Champion © 2025
+</footer>
+
+<script>
+// ─── State ───────────────────────────────────────────
+let detector = null;
+let animFrame = null;
+let stream    = null;
+let isRunning = false;
+let chewCount = 0;
+let bestSession = parseInt(localStorage.getItem('cc_best') || '0');
+let target    = 20;
+let startTime = null;
+let goalReached = false;
+
+// Mouth open/close detection
+let prevMouthOpen  = false;
+let mouthOpenDelay = 0;   // frames mouth has been open
+let mouthCloseDelay = 0;  // frames mouth has been closed
+const OPEN_THRESHOLD  = 0.03;  // jaw open ratio
+const OPEN_FRAMES     = 2;
+const CLOSE_FRAMES    = 2;
+
+// ─── Elements ────────────────────────────────────────
+const video       = document.getElementById('video');
+const canvas      = document.getElementById('canvas');
+const ctx         = canvas.getContext('2d');
+const statusDot   = document.getElementById('statusDot');
+const placeholder = document.getElementById('placeholder');
+const chewOverlay = document.getElementById('chewOverlay');
+const overlayCount= document.getElementById('overlayCount');
+const mouthBar    = document.getElementById('mouthBar');
+const mouthEmoji  = document.getElementById('mouthEmoji');
+const totalChewsEl= document.getElementById('totalChews');
+const chewRateEl  = document.getElementById('chewRate');
+const bestSessionEl= document.getElementById('bestSession');
+const progressFill= document.getElementById('progressFill');
+const progressLabel= document.getElementById('progressLabel');
+const progressPct = document.getElementById('progressPct');
+const achievementBanner= document.getElementById('achievementBanner');
+const achText     = document.getElementById('achText');
+const btnStart    = document.getElementById('btnStart');
+const btnStop     = document.getElementById('btnStop');
+const btnReset    = document.getElementById('btnReset');
+const loadingOverlay= document.getElementById('loading-overlay');
+const toast       = document.getElementById('toast');
+
+// Mediapipe jaw landmarks (upper lip bottom & chin)
+// Using outer lip upper center (13) and chin (152)
+const UPPER_LIP = 13;
+const LOWER_LIP = 14;
+const CHIN      = 152;
+const NOSE_TIP  = 4;
+
+bestSessionEl.textContent = bestSession;
+
+// ─── Target buttons ──────────────────────────────────
+document.querySelectorAll('.target-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.target-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    target = parseInt(btn.dataset.target);
+    achievementBanner.classList.remove('show');
+    goalReached = false;
+    updateProgress();
+  });
+});
+
+// ─── Toast helper ────────────────────────────────────
+let toastTimer;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+// ─── Load detector ───────────────────────────────────
+async function loadDetector() {
+  loadingOverlay.classList.remove('hidden');
+  try {
+    const model = faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;
+    const config = {
+      runtime: 'mediapipe',
+      solutionPath: 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh',
+      refineLandmarks: false,
+    };
+    detector = await faceLandmarksDetection.createDetector(model, config);
+  } catch(e) {
+    console.error('Detector load error:', e);
+    showToast('⚠️ Face detection unavailable — using manual mode');
+    detector = null;
+  }
+  loadingOverlay.classList.add('hidden');
+}
+
+// ─── Start ───────────────────────────────────────────
+btnStart.addEventListener('click', async () => {
+  if (!detector) await loadDetector();
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+    video.srcObject = stream;
+    await video.play();
+  } catch(e) {
+    showToast('📷 Camera access denied. Try manual mode!');
+    enableManualMode();
+    return;
+  }
+
+  placeholder.style.display = 'none';
+  chewOverlay.style.display = 'block';
+  statusDot.classList.add('active');
+  isRunning = true;
+  startTime = Date.now();
+  goalReached = false;
+  achievementBanner.classList.remove('show');
+
+  btnStart.disabled = true;
+  btnStop.disabled  = false;
+  btnReset.disabled = false;
+
+  canvas.width  = video.videoWidth  || 640;
+  canvas.height = video.videoHeight || 480;
+
+  loop();
+});
+
+// ─── Stop ────────────────────────────────────────────
+btnStop.addEventListener('click', stopSession);
+
+function stopSession() {
+  isRunning = false;
+  if (animFrame) cancelAnimationFrame(animFrame);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  statusDot.classList.remove('active');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  mouthBar.style.width = '0%';
+  mouthEmoji.textContent = '😐';
+
+  btnStart.disabled = false;
+  btnStop.disabled  = true;
+
+  if (chewCount > bestSession) {
+    bestSession = chewCount;
+    localStorage.setItem('cc_best', bestSession);
+    bestSessionEl.textContent = bestSession;
+    showToast('🏆 New best record: ' + bestSession + ' chews!');
+  }
+  showToast('Session ended — ' + chewCount + ' chews!');
+}
+
+// ─── Reset ───────────────────────────────────────────
+btnReset.addEventListener('click', () => {
+  chewCount = 0;
+  startTime = Date.now();
+  goalReached = false;
+  prevMouthOpen = false;
+  mouthOpenDelay = 0;
+  mouthCloseDelay = 0;
+  achievementBanner.classList.remove('show');
+  updateUI();
+  showToast('🔄 Counter reset!');
+});
+
+// ─── Detection loop ──────────────────────────────────
+async function loop() {
+  if (!isRunning) return;
+  animFrame = requestAnimationFrame(loop);
+
+  if (video.readyState < 2) return;
+
+  canvas.width  = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!detector) return;
+
+  let faces;
+  try { faces = await detector.estimateFaces(video, { flipHorizontal: false }); }
+  catch(e) { return; }
+
+  if (!faces || faces.length === 0) {
+    mouthBar.style.width = '0%';
+    mouthEmoji.textContent = '🔍';
+    return;
+  }
+
+  const kps = faces[0].keypoints;
+
+  // Draw subtle face dots
+  ctx.fillStyle = 'rgba(34,211,238,0.55)';
+  for (const kp of kps) {
+    ctx.beginPath();
+    ctx.arc(kp.x, kp.y, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Calculate mouth openness
+  const upperLipKp = kps[UPPER_LIP];
+  const lowerLipKp = kps[LOWER_LIP];
+  const noseKp     = kps[NOSE_TIP];
+  const chinKp     = kps[CHIN];
+
+  if (!upperLipKp || !lowerLipKp || !noseKp || !chinKp) return;
+
+  const mouthGap   = Math.abs(lowerLipKp.y - upperLipKp.y);
+  const faceHeight = Math.abs(chinKp.y - noseKp.y) || 1;
+  const ratio      = mouthGap / faceHeight;
+
+  // Mouth bar (capped at 100%)
+  const barPct = Math.min(100, ratio / 0.25 * 100);
+  mouthBar.style.width = barPct + '%';
+  mouthEmoji.textContent = ratio > OPEN_THRESHOLD ? '😮' : '😐';
+
+  // Highlight lips
+  drawPoint(ctx, upperLipKp, '#f97316', 4);
+  drawPoint(ctx, lowerLipKp, '#f97316', 4);
+
+  // Chew detection state machine
+  const isOpen = ratio > OPEN_THRESHOLD;
+
+  if (isOpen) {
+    mouthOpenDelay++;
+    mouthCloseDelay = 0;
+  } else {
+    mouthCloseDelay++;
+    mouthOpenDelay = 0;
+  }
+
+  if (!prevMouthOpen && mouthOpenDelay >= OPEN_FRAMES) {
+    prevMouthOpen = true;
+  }
+  if (prevMouthOpen && mouthCloseDelay >= CLOSE_FRAMES) {
+    prevMouthOpen = false;
+    chewCount++;
+    updateUI();
+    flashOverlay();
+    checkGoal();
+  }
+
+  updateChewRate();
+}
+
+function drawPoint(ctx, kp, color, r) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(kp.x, kp.y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// ─── UI updates ──────────────────────────────────────
+function updateUI() {
+  totalChewsEl.textContent = chewCount;
+  overlayCount.textContent = chewCount;
+  updateProgress();
+}
+
+function updateProgress() {
+  const pct = Math.min(100, Math.round(chewCount / target * 100));
+  progressFill.style.width = pct + '%';
+  progressLabel.textContent = chewCount + ' / ' + target + ' chews';
+  progressPct.textContent   = pct + '%';
+}
+
+function updateChewRate() {
+  if (!startTime) return;
+  const mins = (Date.now() - startTime) / 60000;
+  if (mins < 0.05) return;
+  chewRateEl.textContent = Math.round(chewCount / mins);
+}
+
+let flashTimer;
+function flashOverlay() {
+  chewOverlay.style.background = 'rgba(74,222,128,0.85)';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    chewOverlay.style.background = 'rgba(8,145,178,0.85)';
+  }, 200);
+}
+
+function checkGoal() {
+  if (!goalReached && chewCount >= target) {
+    goalReached = true;
+    achievementBanner.classList.add('show');
+    achText.textContent = `You chewed ${chewCount} times! Amazing digestion powers! 🎉`;
+    showToast('🏆 Goal reached! You\'re a Chew Champion!');
+  }
+}
+
+// ─── Manual mode (no camera) ─────────────────────────
+function enableManualMode() {
+  placeholder.innerHTML = '<div style="font-size:3rem">🦷</div><p style="font-size:0.9rem;color:#94a3b8;font-weight:600;">Manual mode — press SPACE or tap button to count</p>';
+  chewOverlay.style.display = 'block';
+  statusDot.classList.add('active');
+  isRunning = true;
+  startTime = Date.now();
+  btnStart.disabled = true;
+  btnStop.disabled  = false;
+  btnReset.disabled = false;
+
+  // Add a manual tap button
+  if (!document.getElementById('manualBtn')) {
+    const mb = document.createElement('button');
+    mb.id = 'manualBtn';
+    mb.className = 'btn btn-start';
+    mb.style.cssText = 'margin-top:12px;width:100%;font-size:1.3rem;padding:20px;';
+    mb.textContent = '🦷 TAP TO COUNT A CHEW!';
+    mb.addEventListener('click', manualChew);
+    document.querySelector('.controls').after(mb);
+  }
+}
+
+function manualChew() {
+  chewCount++;
+  updateUI();
+  flashOverlay();
+  checkGoal();
+  updateChewRate();
+  // Animate mouthBar briefly
+  mouthBar.style.width = '80%';
+  mouthEmoji.textContent = '😮';
+  setTimeout(() => { mouthBar.style.width = '10%'; mouthEmoji.textContent = '😐'; }, 250);
+}
+
+// Space bar manual chew
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && isRunning) { e.preventDefault(); manualChew(); }
+});
+
+// ─── Pre-load detector on page load ──────────────────
+window.addEventListener('load', () => {
+  bestSessionEl.textContent = bestSession;
+  // Attempt to pre-load silently
+  if (typeof faceLandmarksDetection !== 'undefined') {
+    loadDetector().catch(() => {});
+  }
+});
+</script>
+</body>
+</html>
